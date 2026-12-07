@@ -1,0 +1,48 @@
+# ==========================================
+# R^2 RAG Runtime Data & Databases 
+# ==========================================
+# Ignore the entire runtime data directory (SQLite WAL/SHM, Qdrant local DB, FlashRank cache)
+data/
+*.db
+*.db-sqlite
+*.db-wal
+*.db-shm
+*.lock
+
+# ==========================================
+# Environment & Secrets
+# ==========================================
+.env
+.env.local
+.env.*.local
+
+# ==========================================
+# Python Virtual Environments & Bytecode
+# ==========================================
+venv/
+.venv/
+env/
+ENV/
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+dist/
+build/
+
+# ==========================================
+# Temporary Uploads & Logs
+# ==========================================
+tmp/
+temp/
+*.tmp
+*.log
+
+# ==========================================
+# IDE & OS Specific Files
+# ==========================================
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

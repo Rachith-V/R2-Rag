@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>R² RAG — Self-Maintaining Knowledge Engine</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            canvas: '#090d16',
+            panel: '#111827',
+            border: '#1f2937',
+            accent: '#6366f1',
+            accentHover: '#4f46e5',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #1f2937; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #374151; }
+    .fade-in { animation: fadeIn 0.25s ease-out; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+  </style>
+</head>
+<body class="bg-canvas text-slate-200 font-sans antialiased h-screen flex flex-col overflow-hidden selection:bg-indigo-500/30 selection:text-indigo-200">
+
+  <!-- Top Navigation & Live Telemetry Bar -->
+  <header class="h-16 border-b border-border bg-panel/80 backdrop-blur-md px-6 flex items-center justify-between shrink-0 z-10">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-indigo-500 to-cyan-500 flex items-center justify-center font-bold text-white shadow-lg shadow-indigo-500/20">
+        R²
+      </div>
+      <div>
+        <h1 class="text-base font-semibold tracking-tight text-white flex items-center gap-2">
+          R² RAG
+          <span class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">LOCAL • 256D MRL</span>
+        </h1>
+        <p class="text-xs text-slate-400">Multi-Format Ingestion & Human-in-the-Loop Knowledge Hygiene</p>
+      </div>
+    </div>
+
+    <!-- Live Metrics -->
+    <div class="hidden md:flex items-center gap-3 text-xs font-mono">
+      <div class="px-3 py-1.5 rounded-lg bg-canvas border border-border flex items-center gap-2">
+        <span class="text-slate-400">DOCS:</span>
+        <span id="stat-docs" class="text-white font-semibold">0</span>
+      </div>
+      <div class="px-3 py-1.5 rounded-lg bg-canvas border border-border flex items-center gap-2">
+        <span class="text-slate-400">PARENTS:</span>
+        <span id="stat-parents" class="text-white font-semibold">0</span>
+      </div>
+      <div class="px-3 py-1.5 rounded-lg bg-canvas border border-border flex items-center gap-2">
+        <span class="text-slate-400">ACTIVE VECTORS:</span>
+        <span id="stat-vectors" class="text-cyan-400 font-semibold">0</span>
+      </div>
+    </div>
+
+    <!-- Primary View Switcher -->
+    <nav class="flex items-center bg-canvas p-1 rounded-xl border border-border">
+      <button id="tab-chat" onclick="switchTab('chat')" class="px-4 py-1.5 rounded-lg text-sm font-medium transition-all bg-accent text-white shadow-sm">
+        Knowledge Chat
+      </button>
+      <button id="tab-hygiene" onclick="switchTab('hygiene')" class="px-4 py-1.5 rounded-lg text-sm font-medium transition-all text-slate-400 hover:text-white flex items-center gap-2">
+        Knowledge Hygiene
+        <span id="prune-badge" class="hidden px-2 py-0.5 text-xs font-mono rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">0</span>
+      </button>
+    </nav>
+  </header>
+
+  <!-- Main Workspace -->
+  <div class="flex-1 flex overflow-hidden">
+
+    <!-- Left Sidebar: Universal Multi-Format Ingester -->
+    <aside class="w-80 border-r border-border bg-panel/40 p-5 flex flex-col gap-5 shrink-0 overflow-y-auto">
+      <div>
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1">Universal Ingester</h2>
+        <p class="text-xs text-slate-500 leading-relaxed">Drop PDF, DOCX, PPTX, XLSX, Code, CSV, HTML, Markdown, or Audio. Duplicates & stale facts are intercepted automatically.</p>
+      </div>
+
+      <!-- Drag & Drop Zone -->
+      <label id="drop-zone" for="file-input" class="border-2 border-dashed border-slate-700 hover:border-indigo-500 bg-canvas/60 hover:bg-indigo-500/5 rounded-xl p-6 text-center cursor-pointer transition-all group">
+        <input id="file-input" type="file" multiple class="hidden" />
+        <div class="w-10 h-10 mx-auto mb-3 rounded-full bg-slate-800 group-hover:bg-indigo-500/20 flex items-center justify-center text-slate-400 group-hover:text-indigo-400 transition-colors">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
+        </div>
+        <p class="text-sm font-medium text-slate-200">Click or drop files here</p>
+        <p class="text-[11px] text-slate-500 mt-1">SHA-256 + NLI Gatekeeper Active</p>
+      </label>
+
+      <!-- Ingestion Activity Log -->
+      <div class="flex-1 flex flex-col min-h-0">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Ingestion Gatekeeper Log</span>
+          <button onclick="document.getElementById('ingest-log').innerHTML=''" class="text-[11px] text-slate-500 hover:text-slate-300">Clear</button>
+        </div>
+        <div id="ingest-log" class="flex-1 overflow-y-auto space-y-2.5 pr-1 text-xs">
+          <div class="p-3 rounded-lg bg-canvas/70 border border-border/60 text-slate-500 italic">
+            Waiting for documents...
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Right Main Panel -->
+    <main class="flex-1 flex flex-col min-w-0 bg-canvas relative">
+
+      <!-- VIEW 1: Knowledge Chat -->
+      <section id="view-chat" class="flex-1 flex flex-col h-full">
+        <!-- Filter Bar -->
+        <div class="px-6 py-3 border-b border-border/60 flex items-center justify-between bg-panel/20">
+          <div class="flex items-center gap-2 text-xs text-slate-400">
+            <span>Scope Filter:</span>
+            <select id="source-filter" class="bg-panel border border-border rounded-lg px-2.5 py-1 text-slate-200 focus:outline-none focus:border-indigo-500">
+              <option value="">All Formats (Active Only)</option>
+              <option value="pdf">PDF Documents</option>
+              <option value="docx">Word (DOCX)</option>
+              <option value="pptx">Presentations (PPTX)</option>
+              <option value="code">Source Code</option>
+              <option value="md">Markdown</option>
+            </select>
+          </div>
+          <span id="latency-pill" class="text-[11px] font-mono text-slate-500">Ready</span>
+        </div>
+
+        <!-- Chat Messages -->
+        <div id="chat-messages" class="flex-1 overflow-y-auto p-6 space-y-6">
+          <div class="max-w-3xl mx-auto text-center py-12 space-y-3">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 text-xs font-medium">
+              Small-to-Big Parent Retrieval + FlashRank Reranker
+            </div>
+            <h2 class="text-2xl font-semibold text-white">Ask your verified knowledge base</h2>
+            <p class="text-sm text-slate-400 max-w-lg mx-auto">
+              Superseded and conflicting chunks are automatically quarantined in the Knowledge Hygiene queue so your answers stay accurate.
+            </p>
+          </div>
+        </div>
+
+        <!-- Chat Input Bar -->
+        <div class="p-4 border-t border-border bg-panel/50 backdrop-blur-md">
+          <form id="chat-form" class="max-w-4xl mx-auto flex gap-3">
+            <input
+              id="chat-input"
+              type="text"
+              placeholder="Ask a question across your ingested files..."
+              class="flex-1 bg-canvas border border-border rounded-xl px-4 py-3 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+              autocomplete="off"
+            />
+            <button
+              id="send-btn"
+              type="submit"
+              class="px-5 py-3 rounded-xl bg-accent hover:bg-accentHover disabled:opacity-50 text-white text-sm font-medium transition-colors flex items-center gap-2 shadow-lg shadow-indigo-500/20"
+            >
+              <span>Ask R²</span>
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <!-- VIEW 2: Knowledge Hygiene (HITL Prune Approval) -->
+      <section id="view-hygiene" class="hidden flex-1 overflow-y-auto p-6">
+        <div class="max-w-5xl mx-auto space-y-6">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-xl font-semibold text-white">Knowledge Hygiene & Outdated Data Review</h2>
+              <p class="text-sm text-slate-400 mt-0.5">Review chunks flagged by the NLI Gatekeeper as superseded or contradictory before permanent deletion.</p>
+            </div>
+            <button onclick="loadPruneQueue()" class="px-3.5 py-2 rounded-lg bg-panel hover:bg-slate-800 border border-border text-xs font-medium text-slate-300 transition-colors">
+              Refresh Queue
+            </button>
+          </div>
+
+          <div id="prune-list" class="space-y-4">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 right-5 px-4 py-3 rounded-xl bg-panel border border-border text-sm text-white shadow-2xl transform translate-y-20 opacity-0 transition-all duration-300 z-50"></div>
+
+  <script>
+    // --- State & Initialization ---
+    document.addEventListener('DOMContentLoaded', () => {
+      refreshStats();
+      loadPruneQueue();
+    });
+
+    function showToast(msg, isError = false) {
+      const toast = document.getElementById('toast');
+      toast.textContent = msg;
+      toast.className = `fixed bottom-5 right-5 px-4 py-3 rounded-xl border text-sm shadow-2xl transition-all duration-300 z-50 ${
+        isError ? 'bg-rose-950/90 border-rose-500/40 text-rose-200' : 'bg-panel border-indigo-500/40 text-white'
+      }`;
+      requestAnimationFrame(() => toast.classList.remove('translate-y-20', 'opacity-0'));
+      setTimeout(() => toast.classList.add('translate-y-20', 'opacity-0'), 3500);
+    }
+
+    function switchTab(tab) {
+      const isChat = tab === 'chat';
+      document.getElementById('view-chat').classList.toggle('hidden', !isChat);
+      document.getElementById('view-hygiene').classList.toggle('hidden', isChat);
+
+      document.getElementById('tab-chat').className = isChat
+        ? 'px-4 py-1.5 rounded-lg text-sm font-medium transition-all bg-accent text-white shadow-sm'
+        : 'px-4 py-1.5 rounded-lg text-sm font-medium transition-all text-slate-400 hover:text-white';
+
+      document.getElementById('tab-hygiene').className = !isChat
+        ? 'px-4 py-1.5 rounded-lg text-sm font-medium transition-all bg-accent text-white shadow-sm flex items-center gap-2'
+        : 'px-4 py-1.5 rounded-lg text-sm font-medium transition-all text-slate-400 hover:text-white flex items-center gap-2';
+
+      if (!isChat) loadPruneQueue();
+    }
+
+    async function refreshStats() {
+      try {
+        const res = await fetch('/stats');
+        const data = await res.json();
+        document.getElementById('stat-docs').textContent = data.documents;
+        document.getElementById('stat-parents').textContent = data.parent_chunks;
+        document.getElementById('stat-vectors').textContent = data.vector_chunks;
+
+        const badge = document.getElementById('prune-badge');
+        if (data.pending_prunes > 0) {
+          badge.textContent = data.pending_prunes;
+          badge.classList.remove('hidden');
+        } else {
+          badge.classList.add('hidden');
+        }
+      } catch (e) {
+        console.error('Stats error:', e);
+      }
+    }
+
+    // --- File Ingestion (Drag & Drop + Click) ---
+    const dropZone = document.getElementById('drop-zone');
+    const fileInput = document.getElementById('file-input');
+
+    ['dragenter', 'dragover'].forEach(evt => {
+      dropZone.addEventListener(evt, e => {
+        e.preventDefault();
+        dropZone.classList.add('border-indigo-500', 'bg-indigo-500/10');
+      });
+    });
+
+    ['dragleave', 'drop'].forEach(evt => {
+      dropZone.addEventListener(evt, e => {
+        e.preventDefault();
+        dropZone.classList.remove('border-indigo-500', 'bg-indigo-500/10');
+      });
+    });
+
+    dropZone.addEventListener('drop', e => handleFiles(e.dataTransfer.files));
+    fileInput.addEventListener('change', e => handleFiles(e.target.files));
+
+    async function handleFiles(fileList) {
+      const log = document.getElementById('ingest-log');
+      if (log.querySelector('.italic')) log.innerHTML = '';
+
+      for (const file of fileList) {
+        const cardId = 'log-' + Math.random().toString(36).slice(2, 9);
+        const item = document.createElement('div');
+        item.id = cardId;
+        item.className = 'p-3 rounded-lg bg-canvas border border-border fade-in space-y-1.5';
+        item.innerHTML = `
+          <div class="flex items-center justify-between">
+            <span class="font-medium text-slate-200 truncate max-w-[180px]" title="${file.name}">${file.name}</span>
+            <span class="text-[10px] font-mono text-indigo-400 animate-pulse">PARSING...</span>
+          </div>
+          <p class="text-[11px] text-slate-500">Running format router & NLI gatekeeper...</p>
+        `;
+        log.prepend(item);
+
+        const formData = new FormData();
+        formData.append('file', file);
+
+        try {
+          const res = await fetch('/ingest', { method: 'POST', body: formData });
+          const data = await res.json();
+          const card = document.getElementById(cardId);
+
+          if (!res.ok) {
+            card.innerHTML = `
+              <div class="flex items-center justify-between">
+                <span class="font-medium text-rose-300 truncate max-w-[180px]">${file.name}</span>
+                <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-400">ERROR</span>
+              </div>
+              <p class="text-[11px] text-rose-400/80">${data.detail || 'Ingestion failed'}</p>
+            `;
+            continue;
+          }
+
+          if (data.status === 'skipped_exact_file') {
+            card.innerHTML = `
+              <div class="flex items-center justify-between">
+                <span class="font-medium text-slate-300 truncate max-w-[170px]">${file.name}</span>
+                <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">SHA-256 DUP</span>
+              </div>
+              <p class="text-[11px] text-slate-500">Identical file skipped (0 compute wasted).</p>
+            `;
+          } else {
+            const m = data.metrics;
+            card.innerHTML = `
+              <div class="flex items-center justify-between">
+                <span class="font-medium text-emerald-300 truncate max-w-[170px]">${file.name}</span>
+                <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 uppercase">${data.source_type}</span>
+              </div>
+              <div class="grid grid-cols-3 gap-1 pt-1 text-[10px] font-mono text-center">
+                <div class="bg-panel rounded py-1 text-emerald-400" title="Clean Chunks">+${m.inserted_clean} NEW</div>
+                <div class="bg-panel rounded py-1 text-amber-400" title="Conflicts Flagged">${m.inserted_with_prune_flag} FLAG</div>
+                <div class="bg-panel rounded py-1 text-slate-400" title="Duplicates Pruned">${m.skipped_duplicate} DUP</div>
+              </div>
+            `;
+            if (m.inserted_with_prune_flag > 0) {
+              showToast(`Flagged ${m.inserted_with_prune_flag} outdated chunk(s) for review!`);
+            }
+          }
+          refreshStats();
+        } catch (err) {
+          showToast('Network error during ingestion', true);
+        }
+      }
+      fileInput.value = '';
+    }
+
+    // --- Knowledge Chat ---
+    document.getElementById('chat-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const input = document.getElementById('chat-input');
+      const question = input.value.trim();
+      if (!question) return;
+
+      const messages = document.getElementById('chat-messages');
+      if (messages.querySelector('.text-center')) messages.innerHTML = '';
+
+      // Append User Bubble
+      messages.insertAdjacentHTML('beforeend', `
+        <div class="max-w-3xl mx-auto flex justify-end fade-in">
+          <div class="bg-accent text-white px-4 py-3 rounded-2xl rounded-br-sm text-sm max-w-xl shadow-md">
+            ${escapeHtml(question)}
+          </div>
+        </div>
+      `);
+
+      input.value = '';
+      const sendBtn = document.getElementById('send-btn');
+      sendBtn.disabled = true;
+
+      const loaderId = 'loader-' + Date.now();
+      messages.insertAdjacentHTML('beforeend', `
+        <div id="${loaderId}" class="max-w-3xl mx-auto flex items-start gap-3 fade-in">
+          <div class="w-8 h-8 rounded-lg bg-indigo-500/20 border border-indigo-500/30 flex items-center justify-center text-xs font-bold text-indigo-300 shrink-0">R²</div>
+          <div class="bg-panel border border-border px-4 py-3 rounded-2xl rounded-bl-sm text-sm text-slate-400 animate-pulse">
+            Searching active vectors, reranking with FlashRank, & synthesizing...
+          </div>
+        </div>
+      `);
+      messages.scrollTop = messages.scrollHeight;
+
+      try {
+        const sourceType = document.getElementById('source-filter').value || null;
+        const res = await fetch('/query', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ question, top_k: 5, source_type: sourceType })
+        });
+        const data = await res.json();
+        document.getElementById(loaderId)?.remove();
+
+        if (data.retrieval_latency_ms !== undefined) {
+          document.getElementById('latency-pill').textContent =
+            `Retrieval + Rerank: ${data.retrieval_latency_ms}ms | Total: ${data.total_latency_ms}ms`;
+        }
+
+        const sourcesHtml = (data.sources || []).map((s, idx) => `
+          <details class="group bg-canvas/80 border border-border rounded-lg text-xs overflow-hidden">
+            <summary class="px-3 py-2 cursor-pointer flex items-center justify-between hover:bg-slate-800/40 select-none">
+              <span class="font-medium text-indigo-300 truncate">[${idx + 1}] ${escapeHtml(s.filename)}</span>
+              <span class="font-mono text-[10px] text-slate-500">score: ${s.rerank_score}</span>
+            </summary>
+            <div class="px-3 py-2 border-t border-border/60 text-slate-400 font-mono text-[11px] whitespace-pre-wrap leading-relaxed">
+              ${escapeHtml(s.matched_snippet)}
+            </div>
+          </details>
+        `).join('');
+
+        messages.insertAdjacentHTML('beforeend', `
+          <div class="max-w-3xl mx-auto flex items-start gap-3 fade-in">
+            <div class="w-8 h-8 rounded-lg bg-indigo-500/20 border border-indigo-500/30 flex items-center justify-center text-xs font-bold text-indigo-300 shrink-0">R²</div>
+            <div class="flex-1 bg-panel border border-border p-5 rounded-2xl rounded-bl-sm space-y-4 shadow-lg">
+              <div class="text-sm text-slate-200 leading-relaxed whitespace-pre-wrap">${escapeHtml(data.answer)}</div>
+              ${sourcesHtml ? `
+                <div class="pt-3 border-t border-border/70 space-y-2">
+                  <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Verified Sources</p>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${sourcesHtml}</div>
+                </div>
+              ` : ''}
+            </div>
+          </div>
+        `);
+      } catch (err) {
+        document.getElementById(loaderId)?.remove();
+        showToast('Failed to query knowledge base.', true);
+      } finally {
+        sendBtn.disabled = false;
+        messages.scrollTop = messages.scrollHeight;
+      }
+    });
+
+    // --- Knowledge Hygiene (Prune Queue) ---
+    async function loadPruneQueue() {
+      const container = document.getElementById('prune-list');
+      try {
+        const res = await fetch('/prune-queue');
+        const data = await res.json();
+        const items = data.items || [];
+
+        if (items.length === 0) {
+          container.innerHTML = `
+            <div class="p-12 rounded-2xl bg-panel/50 border border-border text-center space-y-2">
+              <div class="w-12 h-12 mx-auto rounded-full bg-emerald-500/10 text-emerald-400 flex items-center justify-center">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+              </div>
+              <h3 class="text-base font-medium text-white">Knowledge Base is Clean</h3>
+              <p class="text-xs text-slate-400">No superseded or conflicting chunks are currently awaiting your verification.</p>
+            </div>
+          `;
+          return;
+        }
+
+        container.innerHTML = items.map(item => `
+          <div id="prune-${item.review_id}" class="p-5 rounded-2xl bg-panel border border-border space-y-4 fade-in">
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border/70">
+              <div class="flex items-center gap-2.5">
+                <span class="px-2.5 py-1 rounded-md text-xs font-mono font-semibold ${
+                  item.relation_type === 'SUPERSEDES'
+                    ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                    : 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
+                }">${item.relation_type}</span>
+                <span class="text-xs font-mono text-slate-400">Semantic Overlap: ${(item.similarity_score * 100).toFixed(1)}%</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <button onclick="resolvePrune('${item.review_id}', 'rejected_keep')" class="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 transition-colors">
+                  Keep Both
+                </button>
+                <button onclick="resolvePrune('${item.review_id}', 'approved_delete')" class="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-medium text-white transition-colors shadow-sm">
+                  Approve Prune (Delete Old)
+                </button>
+              </div>
+            </div>
+
+            <div class="px-3.5 py-2.5 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-xs text-indigo-200">
+              <strong class="font-semibold">Gatekeeper Analysis:</strong> ${escapeHtml(item.ai_reason)}
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+              <div class="p-4 rounded-xl bg-rose-950/20 border border-rose-500/20 space-y-2">
+                <div class="flex items-center justify-between text-rose-300 font-mono text-[11px]">
+                  <span>EXISTING (QUARANTINED)</span>
+                  <span class="truncate max-w-[160px]">${escapeHtml(item.old_source)}</span>
+                </div>
+                <p class="text-slate-300 leading-relaxed whitespace-pre-wrap">${escapeHtml(item.old_text)}</p>
+              </div>
+
+              <div class="p-4 rounded-xl bg-emerald-950/20 border border-emerald-500/20 space-y-2">
+                <div class="flex items-center justify-between text-emerald-300 font-mono text-[11px]">
+                  <span>NEW INCOMING (ACTIVE)</span>
+                  <span class="truncate max-w-[160px]">${escapeHtml(item.new_source)}</span>
+                </div>
+                <p class="text-slate-200 leading-relaxed whitespace-pre-wrap">${escapeHtml(item.new_text)}</p>
+              </div>
+            </div>
+          </div>
+        `).join('');
+      } catch (e) {
+        showToast('Failed to load prune queue.', true);
+      }
+    }
+
+    async function resolvePrune(reviewId, decision) {
+      try {
+        const res = await fetch(`/prune-queue/${reviewId}/resolve`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ decision })
+        });
+        if (res.ok) {
+          document.getElementById(`prune-${reviewId}`)?.remove();
+          showToast(decision === 'approved_delete' ? 'Outdated chunk permanently pruned!' : 'Old chunk restored to active index.');
+          refreshStats();
+          loadPruneQueue();
+        }
+      } catch (e) {
+        showToast('Error resolving item.', true);
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+  </script>
+</body>
+</html>
